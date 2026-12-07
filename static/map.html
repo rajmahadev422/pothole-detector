@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pothole map</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+    <style>
+        :root {
+    --bg: #f5f6f4;
+    --panel: #ffffff;
+    --ink: #1c2321;
+    --muted: #5d6b66;
+    --line: #dde2df;
+    --accent: #1f6f5c;
+    --accent-soft: #e3f1ed;
+    --header-h: 56px;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+}
+
+header {
+    height: var(--header-h);
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    z-index: 1100;
+}
+
+header h1 {
+    font-size: 17px;
+    font-weight: 650;
+    margin: 0;
+    letter-spacing: .01em;
+}
+
+header .nav {
+    font-size: 14px;
+    color: var(--accent);
+}
+
+header .count {
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.layout {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
+.searchbox {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 1000;
+    width: min(320px, calc(100% - 24px));
+}
+
+.searchbox input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 14px;
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .15);
+}
+
+#results {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 4px;
+    max-height: 50vh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+}
+
+#results[hidden] {
+    display: none;
+}
+
+.searchbox input:focus-visible,
+.item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.item {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.item:hover {
+    background: var(--bg);
+}
+
+.item img {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 6px;
+    flex: none;
+    background: var(--line);
+}
+
+.item .t {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.item .c {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+.empty {
+    padding: 16px;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+main {
+    flex: 1;
+    min-width: 0;
+    padding: 20px;
+    display: flex;
+}
+
+.map-box {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--panel);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+}
+
+#map {
+    position: absolute;
+    inset: 0;
+}
+
+.leaflet-popup-content {
+    margin: 8px;
+}
+
+.popup img {
+    display: block;
+    max-width: 260px;
+    max-height: 260px;
+    border-radius: 4px;
+    cursor: zoom-in;
+}
+
+.popup .cap {
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+#lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    cursor: zoom-out;
+}
+
+#lightbox.open {
+    display: flex;
+}
+
+#lightbox img {
+    max-width: 92vw;
+    max-height: 92vh;
+    border-radius: 4px;
+}
+
+@media (max-width: 720px) {
+    main {
+        padding: 10px;
+    }
+}
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Pothole map</h1>
+        <a class="nav" href="/">Detector</a>
+        <span class="count" id="count"></span>
+    </header>
+
+    <div class="layout">
+        <main>
+            <div class="map-box">
+                <div id="map"></div>
+                <div class="searchbox" id="searchbox">
+                    <input id="q" type="search" placeholder="Search locations" aria-label="Search locations"
+                        autocomplete="off">
+                    <ul id="results" hidden></ul>
+                </div>
+            </div>
+        </main>
+    </div>
+    <div id="lightbox"><img alt=""></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <!-- <script src="./data.js"></script> -->
+    <script>
+        const map = L.map("map", { zoomControl: false });
+L.control.zoom({ position: "bottomright" }).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+map.setView([20.59, 78.96], 5); // fallback view until data loads
+
+const $ = id => document.getElementById(id);
+const lightbox = $("lightbox"), lightboxImg = lightbox.querySelector("img");
+lightbox.addEventListener("click", () => lightbox.classList.remove("open"));
+document.addEventListener("keydown", e => { if (e.key === "Escape") lightbox.classList.remove("open"); });
+
+const q = $("q"), results = $("results"), searchbox = $("searchbox");
+L.DomEvent.disableClickPropagation(searchbox);
+L.DomEvent.disableScrollPropagation(searchbox);
+
+let entries = [];
+
+async function loadPoints() {
+    try {
+        const res = await fetch("/api/potholes");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        return data
+            .map(d => ({
+                lat: Number(d.lat ?? d.latitude),
+                lng: Number(d.lng ?? d.lon ?? d.longitude),
+                image: d.image,
+                title: d.title || (d.confidence != null ? "Pothole " + Math.round(d.confidence * 100) + "% \u00b7 " + new Date(d.timestamp).toLocaleString() : undefined)
+            }))
+            .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    } catch (err) {
+        console.error("Could not load /api/potholes:", err);
+        return [];
+    }
+}
+
+function buildEntries(points) {
+    return points.map(p => {
+        const marker = L.marker([p.lat, p.lng]).addTo(map);
+        const box = document.createElement("div");
+        box.className = "popup";
+        const img = document.createElement("img");
+        img.src = p.image; img.alt = p.title || "Photo";
+        img.addEventListener("click", () => { lightboxImg.src = p.image; lightbox.classList.add("open"); });
+        img.addEventListener("load", () => marker.getPopup() && marker.getPopup().update());
+        box.appendChild(img);
+        if (p.title) { const c = document.createElement("div"); c.className = "cap"; c.textContent = p.title || "image"; box.appendChild(c); }
+        marker.bindPopup(box, { minWidth: 120 });
+
+        const select = () => {
+            map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 15), { duration: .6 });
+            marker.openPopup();
+        };
+        return { p, marker, select };
+    });
+}
+
+function render() {
+    const term = q.value.trim().toLowerCase();
+    let shown = 0;
+    results.innerHTML = "";
+    entries.forEach(({ p, marker, select }, i) => {
+        const name = p.title || "Location " + (i + 1);
+        const ok = !term || name.toLowerCase().includes(term);
+        ok ? marker.addTo(map) : marker.remove();
+        if (!ok) return;
+        shown++;
+        const r = document.createElement("li");
+        r.className = "item"; r.tabIndex = 0;
+        r.innerHTML = '<img alt=""><div><div class="t"></div><div class="c"></div></div>';
+        r.querySelector("img").src = p.image;
+        r.querySelector(".t").textContent = name;
+        r.querySelector(".c").textContent = p.lat.toFixed(4) + ", " + p.lng.toFixed(4);
+        const pick = () => { results.hidden = true; q.blur(); select(); };
+        r.addEventListener("click", pick);
+        r.addEventListener("keydown", e => { if (e.key === "Enter") pick(); });
+        results.appendChild(r);
+    });
+    if (!shown) { const e = document.createElement("li"); e.className = "empty"; e.textContent = "No locations match."; results.appendChild(e); }
+    $("count").textContent = shown + " of " + entries.length + " locations";
+}
+
+q.addEventListener("focus", () => { render(); results.hidden = false; });
+q.addEventListener("click", () => { render(); results.hidden = false; });
+q.addEventListener("input", () => { render(); results.hidden = false; });
+q.addEventListener("keydown", e => { if (e.key === "Escape") { results.hidden = true; q.blur(); } });
+document.addEventListener("click", e => { if (!e.target.closest("#searchbox")) results.hidden = true; });
+
+(async function init() {
+    const points = await loadPoints();
+    entries = buildEntries(points);
+    render();
+    if (points.length) map.fitBounds(points.map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 16 });
+})();
+    </script>
+</body>
+
+</html>

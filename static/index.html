@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pothole detector: find, photograph and map potholes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --concrete: #dcdad4;
+    --concrete-dark: #c4c1b9;
+    --asphalt: #26292c;
+    --paint: #f7f5ef;
+    --cone: #e85d04;
+    --survey: #1d5c9b;
+    --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+    --font-display: "Barlow Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--concrete); color: var(--asphalt); font-family: var(--font-body); line-height: 1.55; font-size: 1.05rem; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 20px; }
+
+  /* hero */
+  .hero { background: var(--asphalt); color: var(--paint); padding: 56px 0 44px; }
+  .hero h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(2.8rem, 8vw, 4.6rem); line-height: 1; margin: 0 0 16px; letter-spacing: .01em; }
+  .hero p { max-width: 36em; margin: 0 0 28px; font-size: 1.2rem; color: #e4e1d9; }
+  .actions { display: flex; gap: 14px; flex-wrap: wrap; }
+  .btn { display: inline-block; font-weight: 500; text-decoration: none; padding: 13px 28px; background: var(--cone); color: #fff; }
+  .btn.alt { background: transparent; color: var(--paint); border: 2px solid var(--paint); padding: 11px 26px; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:focus-visible, a:focus-visible { outline: 3px solid var(--survey); outline-offset: 2px; }
+  .hero .btn:focus-visible { outline-color: var(--paint); }
+  .centerline { height: 0; border-top: 5px dashed var(--cone); }
+
+  /* sections */
+  section { padding: 44px 0 8px; }
+  h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.9rem; margin: 0 0 14px; }
+  h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.3rem; margin: 0 0 4px; }
+  p { margin: 0 0 14px; }
+  a { color: var(--survey); }
+
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: s; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 56px 1fr; padding: 16px 0; border-top: 1px solid var(--concrete-dark); }
+  .steps li::before { content: counter(s); font-family: var(--font-display); font-weight: 700; font-size: 2.2rem; line-height: 1; color: var(--cone); }
+  .steps p { margin: 0; }
+
+  .pages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  @media (max-width: 640px) { .pages { grid-template-columns: 1fr; } }
+  .pages > div { border-top: 4px solid var(--asphalt); padding-top: 12px; }
+  .route { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .9rem; background: var(--paint); padding: 2px 6px; }
+
+  pre { margin: 0 0 14px; padding: 16px 18px; background: var(--asphalt); color: var(--paint); overflow-x: auto; font-size: .92rem; line-height: 1.5; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .92em; background: var(--paint); padding: 1px 5px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: .98rem; }
+  th, td { text-align: left; padding: 8px 10px 8px 0; border-top: 1px solid var(--concrete-dark); vertical-align: top; }
+  th { font-weight: 500; width: 34%; }
+
+  ul.plain { margin: 0 0 14px; padding-left: 1.2em; }
+  ul.plain li { margin-bottom: 6px; }
+  footer { margin-top: 40px; padding: 22px 0 36px; border-top: 1px solid var(--concrete-dark); font-size: .95rem; color: #5a5d60; }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="wrap">
+    <h1>Pothole detector</h1>
+    <p>Point a phone camera at the road. A YOLO model spots potholes in real time, and every one it finds is saved as a photo with its exact latitude and longitude.</p>
+    <div class="actions">
+      <a class="btn" href="/detect">Open the detector</a>
+      <a class="btn alt" href="/map">View the map</a>
+    </div>
+  </div>
+</div>
+<div class="centerline"></div>
+
+<div class="wrap">
+
+  <section>
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><p><strong>Capture.</strong> The detector page streams camera frames and your live GPS position to the server about ten times a second.</p></li>
+      <li><p><strong>Detect.</strong> The server runs a YOLO model on every frame and sends the boxes back, so you see them drawn over the video straight away.</p></li>
+      <li><p><strong>Save.</strong> When a pothole is found and the GPS fix is good, the server stores the photo and a record with the coordinates in <code>potholes.json</code>. A cooldown and a minimum distance stop the same pothole being saved over and over.</p></li>
+      <li><p><strong>Map.</strong> The map page plots every saved pothole. Click a marker to see its photo.</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Pages</h2>
+    <div class="pages">
+      <div>
+        <h3>Detector</h3>
+        <p><span class="route">/detect</span></p>
+        <p>Live camera view with boxes, a GPS readout and a list of what has been saved so far.</p>
+        <a href="/detect">Open</a>
+      </div>
+      <div>
+        <h3>Map</h3>
+        <p><span class="route">/map</span></p>
+        <p>Every saved pothole on a map, with photos and a search box. Reload it to pick up new ones.</p>
+        <a href="/map">Open</a>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Run it</h2>
+    <pre><code>pip install -r requirements.txt
+python main.py</code></pre>
+    <p>Then open <code>http://localhost:8000</code>. The camera and GPS only work on <code>localhost</code> or an <code>https://</code> address, so a phone needs HTTPS. The README has the steps.</p>
+    <p>The server needs YOLO weights trained on potholes. Put them in the project folder as <code>best.pt</code>, or point to them with the <code>MODEL_PATH</code> setting. With the stock <code>yolov8n.pt</code> you can test the whole pipeline, but it will label everyday objects such as people and bottles, not potholes.</p>
+  </section>
+
+  <section>
+    <h2>What gets saved</h2>
+    <p>Each pothole is one entry in <code>detections/potholes.json</code>, with two images in <code>detections/images/</code>: one with the boxes drawn, and the untouched frame.</p>
+<pre><code>{
+  "id": "3f9c1a7be204",
+  "timestamp": "2026-12-07T09:41:12+00:00",
+  "latitude": 23.814562,
+  "longitude": 86.441237,
+  "gps_accuracy_m": 6.0,
+  "confidence": 0.87,
+  "image": "/detections/images/3f9c1a7be204.jpg"
+}</code></pre>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <p>Set these as environment variables before running <code>python main.py</code>.</p>
+    <table>
+      <tr><th><code>MODEL_PATH</code></th><td>Which YOLO weights to load. Default <code>best.pt</code>.</td></tr>
+      <tr><th><code>CONF_THRESHOLD</code></th><td>Minimum confidence to count a detection. Default 0.40.</td></tr>
+      <tr><th><code>COOLDOWN_S</code></th><td>Least seconds between two saves. Default 3.</td></tr>
+      <tr><th><code>MIN_DISTANCE_M</code></th><td>Least metres between two saves. Default 5.</td></tr>
+      <tr><th><code>MAX_GPS_ACCURACY_M</code></th><td>Skip saving when the GPS fix is rougher than this. Default 100, and 0 turns the check off.</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Good to know</h2>
+    <ul class="plain">
+      <li>The saved position is where the camera was, not the pothole itself, so expect a few metres of offset.</li>
+      <li>Laptops often report a location hundreds of metres off. A phone with GPS gives fixes good enough to save.</li>
+      <li>Without a GPU, expect a few frames a second with the small <code>yolov8n</code> model.</li>
+    </ul>
+  </section>
+
+  <footer>Built with FastAPI, Ultralytics YOLO and Leaflet. Map data from OpenStreetMap contributors.</footer>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pothole detector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --concrete: #dcdad4;
+    --concrete-dark: #c4c1b9;
+    --asphalt: #26292c;
+    --paint: #f7f5ef;
+    --cone: #e85d04;
+    --survey: #1d5c9b;
+    --ok: #2f7d4f;
+    --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+    --font-display: "Barlow Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--concrete);
+    color: var(--asphalt);
+    font-family: var(--font-body);
+    line-height: 1.45;
+  }
+  main {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 20px 16px 40px;
+    display: grid;
+    gap: 24px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
+  header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { font-family: var(--font-display); font-weight: 700; font-size: 2.2rem; margin: 0; letter-spacing: .01em; }
+  h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.4rem; margin: 0; }
+  .links { display: flex; align-items: baseline; gap: 20px; }
+  .links a { color: var(--survey); }
+  .conn { font-size: .95rem; display: inline-flex; align-items: center; gap: 8px; }
+  .conn i { width: 10px; height: 10px; border-radius: 50%; background: var(--concrete-dark); border: 1px solid var(--asphalt); }
+  .conn.live i { background: var(--ok); }
+
+  /* viewfinder: the one memorable element */
+  .scope { background: var(--asphalt); position: relative; aspect-ratio: 4 / 3; overflow: hidden; border: 3px solid var(--asphalt); }
+  .scope video, .scope canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .scope .idle { position: absolute; inset: 0; display: grid; place-items: center; color: var(--paint); text-align: center; padding: 24px; font-size: 1.05rem; }
+  .readout {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 8px 12px;
+    background: rgba(38, 41, 44, .82);
+    color: var(--paint);
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .flash { position: absolute; inset: 0; border: 6px solid var(--cone); opacity: 0; pointer-events: none; }
+  .flash.on { animation: flash .5s ease-out; }
+  @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
+
+  .controls { display: flex; align-items: center; gap: 20px; margin-top: 14px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 500;
+    background: var(--asphalt); color: var(--paint);
+    border: 0; padding: 12px 26px; cursor: pointer;
+  }
+  button:hover { background: #3a3e42; }
+  button.stop { background: var(--cone); }
+  button:focus-visible, a:focus-visible { outline: 3px solid var(--survey); outline-offset: 2px; }
+  .stats { display: flex; gap: 22px; font-variant-numeric: tabular-nums; }
+  .stats b { font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; margin-right: 4px; }
+  #note { margin: 10px 0 0; min-height: 1.4em; color: #5a5d60; font-size: .95rem; }
+  #note.warn { color: #a63c00; }
+
+  aside header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; grid-column: auto; }
+  aside a { color: var(--survey); }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 640px; overflow-y: auto; }
+  li { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--concrete-dark); }
+  li img { width: 96px; height: 72px; object-fit: cover; background: var(--asphalt); }
+  li .coords { font-family: var(--font-display); font-size: 1.1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  li .meta { font-size: .9rem; color: #5a5d60; }
+  .empty { padding: 16px 0; border-top: 1px solid var(--concrete-dark); color: #5a5d60; }
+  @media (prefers-reduced-motion: reduce) { .flash.on { animation: none; opacity: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pothole detector</h1>
+    <nav class="links"><a href="/map">Map</a><span class="conn" id="conn"><i></i><span id="connText">Not connected</span></span></nav>
+  </header>
+
+  <section>
+    <div class="scope">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="flash" id="flash"></div>
+      <div class="idle" id="idle">Point the camera at the road ahead, then press Start. Allow camera and location when asked.</div>
+      <div class="readout"><span id="gps">Waiting for GPS</span><span id="acc"></span></div>
+    </div>
+    <div class="controls">
+      <button id="toggle">Start</button>
+      <div class="stats">
+        <span><b id="sSaved">0</b>saved</span>
+        <span><b id="sFps">0</b>frames/s</span>
+      </div>
+    </div>
+    <p id="note"></p>
+  </section>
+
+  <aside>
+    <header>
+      <h2>Saved potholes</h2>
+      <a href="/api/potholes" target="_blank" rel="noopener">View JSON</a>
+    </header>
+    <ul id="log"></ul>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const grab = document.createElement("canvas"), gctx = grab.getContext("2d");
+
+const SEND_WIDTH = 640;      // frames are downscaled to this width before upload
+const JPEG_QUALITY = 0.7;
+const MIN_INTERVAL_MS = 100; // upper bound of ~10 frames per second
+
+let ws = null, stream = null, watchId = null;
+let running = false, inflight = false, lastSent = 0;
+let pos = null;              // latest GPS fix
+let savedCount = 0, frames = 0, fpsStart = performance.now();
+
+const SKIP_TEXT = {
+  no_gps: "Pothole seen, but there is no GPS fix yet.",
+  poor_gps: "Pothole seen, but the GPS fix is too rough to save.",
+  cooldown: "",
+  same_spot: ""
+};
+
+function setNote(text, warn = false) { $("note").textContent = text; $("note").className = warn ? "warn" : ""; }
+function setConn(live, text) { $("conn").className = "conn" + (live ? " live" : ""); $("connText").textContent = text; }
+
+/* ---------- saved list ---------- */
+function renderItem(r) {
+  const li = document.createElement("li");
+  const when = new Date(r.timestamp).toLocaleString();
+  li.innerHTML = `
+    <a href="${r.image}" target="_blank" rel="noopener"><img src="${r.image}" alt="Pothole photo"></a>
+    <div>
+      <div class="coords">${r.latitude.toFixed(6)}, ${r.longitude.toFixed(6)}</div>
+      <div class="meta">${when}<br>Confidence ${(r.confidence * 100).toFixed(0)}%
+        &nbsp;<a href="https://www.google.com/maps?q=${r.latitude},${r.longitude}" target="_blank" rel="noopener">Open in Maps</a></div>
+    </div>`;
+  return li;
+}
+function showEmptyState() {
+  if (!$("log").children.length) {
+    const li = document.createElement("li");
+    li.className = "empty"; li.style.display = "block";
+    li.textContent = "Nothing saved yet. Detections with a GPS fix appear here.";
+    $("log").appendChild(li);
+  }
+}
+async function loadLog() {
+  const records = await (await fetch("/api/potholes")).json();
+  $("log").innerHTML = "";
+  records.slice().reverse().forEach((r) => $("log").appendChild(renderItem(r)));
+  savedCount = 0;
+  showEmptyState();
+}
+
+/* ---------- GPS ---------- */
+function startGps() {
+  if (!navigator.geolocation) { setNote("This browser has no location support.", true); return; }
+  watchId = navigator.geolocation.watchPosition(
+    (p) => {
+      pos = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, speed: p.coords.speed };
+      $("gps").textContent = `${pos.lat.toFixed(6)}, ${pos.lon.toFixed(6)}`;
+      $("acc").textContent = `±${Math.round(pos.accuracy)} m`;
+    },
+    (e) => setNote("Location unavailable: " + e.message, true),
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+  );
+}
+
+/* ---------- socket + loop ---------- */
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => setConn(true, "Connected");
+  ws.onclose = () => { setConn(false, "Disconnected"); inflight = false; if (running) setTimeout(connect, 1500); };
+  ws.onmessage = (ev) => { inflight = false; handleResult(JSON.parse(ev.data)); };
+}
+
+function handleResult(d) {
+  if (d.error) return;
+  overlay.width = d.width; overlay.height = d.height;
+  octx.clearRect(0, 0, d.width, d.height);
+  octx.lineWidth = 3; octx.strokeStyle = "#e85d04"; octx.fillStyle = "#e85d04";
+  octx.font = "600 18px Barlow, sans-serif";
+  d.detections.forEach((b) => {
+    const [x1, y1, x2, y2] = b.bbox;
+    octx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    octx.fillText(`${b.label} ${(b.confidence * 100).toFixed(0)}%`, x1, Math.max(18, y1 - 6));
+  });
+
+  if (d.saved) {
+    savedCount++; $("sSaved").textContent = savedCount;
+    const empty = $("log").querySelector(".empty"); if (empty) empty.remove();
+    $("log").prepend(renderItem(d.saved));
+    const f = $("flash"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on");
+    setNote(`Saved pothole at ${d.saved.latitude.toFixed(6)}, ${d.saved.longitude.toFixed(6)}`);
+  } else if (d.skipped && SKIP_TEXT[d.skipped]) {
+    setNote(SKIP_TEXT[d.skipped], true);
+  }
+
+  frames++;
+  const now = performance.now();
+  if (now - fpsStart >= 1000) { $("sFps").textContent = Math.round(frames * 1000 / (now - fpsStart)); frames = 0; fpsStart = now; }
+}
+
+function tick() {
+  if (!running) return;
+  const now = performance.now();
+  if (ws && ws.readyState === 1 && !inflight && now - lastSent >= MIN_INTERVAL_MS && video.videoWidth) {
+    const scale = SEND_WIDTH / video.videoWidth;
+    grab.width = SEND_WIDTH; grab.height = Math.round(video.videoHeight * scale);
+    gctx.drawImage(video, 0, 0, grab.width, grab.height);
+    ws.send(JSON.stringify({
+      image: grab.toDataURL("image/jpeg", JPEG_QUALITY),
+      lat: pos ? pos.lat : null,
+      lon: pos ? pos.lon : null,
+      accuracy: pos ? pos.accuracy : null,
+      speed: pos ? pos.speed : null
+    }));
+    inflight = true; lastSent = now;
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ---------- start / stop ---------- */
+async function start() {
+  if (!window.isSecureContext) {
+    setNote("Camera and GPS need HTTPS (or localhost). See the README for a phone setup.", true);
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false
+    });
+  } catch (e) {
+    setNote("Camera blocked: " + e.message, true);
+    return;
+  }
+  video.srcObject = stream; await video.play();
+  $("idle").style.display = "none";
+  running = true; $("toggle").textContent = "Stop"; $("toggle").classList.add("stop");
+  setNote("");
+  startGps(); connect(); requestAnimationFrame(tick);
+}
+
+function stop() {
+  running = false;
+  if (ws) ws.close();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  video.srcObject = null; octx.clearRect(0, 0, overlay.width, overlay.height);
+  $("idle").style.display = "grid";
+  $("toggle").textContent = "Start"; $("toggle").classList.remove("stop");
+  $("sFps").textContent = "0";
+  setConn(false, "Not connected");
+}
+
+$("toggle").addEventListener("click", () => (running ? stop() : start()));
+loadLog();
+</script>
+</body>
+</html>
