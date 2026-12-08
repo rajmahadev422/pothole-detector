@@ -27,6 +27,8 @@ IMG_SIZE = int(os.getenv("IMG_SIZE", "640"))                      # YOLO inferen
 COOLDOWN_S = float(os.getenv("COOLDOWN_S", "3"))                  # min seconds between saves
 MIN_DISTANCE_M = float(os.getenv("MIN_DISTANCE_M", "5"))          # min metres between saves
 MAX_GPS_ACCURACY_M = float(os.getenv("MAX_GPS_ACCURACY_M", "100"))  # 0 disables the check
+# Only classes whose name contains one of these words are detected and saved. "all" disables the filter.
+TARGET_CLASSES = [c.strip().lower() for c in os.getenv("TARGET_CLASSES", "pothole").split(",") if c.strip()]
 
 DATA_DIR = BASE_DIR / "detections"
 IMAGE_DIR = DATA_DIR / "images"
@@ -34,14 +36,15 @@ JSON_PATH = DATA_DIR / "potholes.json"
 IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 # ------------------------------------------------------------------ state ---
-model: YOLO | None = None
+model: YOLO
+target_ids: list[int] | None = None  # class ids to keep (None = all)
 infer_lock = asyncio.Lock()      # one inference at a time on the shared model
 file_lock = threading.Lock()     # protects potholes.json
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global model
+    global model, target_ids
     # A bare name such as "yolov8n.pt" is allowed: Ultralytics downloads it on first use.
     if not MODEL_PATH.exists() and MODEL_PATH.parent != Path("."):
         raise RuntimeError(
@@ -49,6 +52,16 @@ async def lifespan(_: FastAPI):
             "weights there (best.pt) or set MODEL_PATH. See README.md."
         )
     model = YOLO(str(MODEL_PATH))
+    if TARGET_CLASSES and TARGET_CLASSES[0] not in ("all", "*"):
+        target_ids = [
+            i for i, name in model.names.items() if any(t in name.lower() for t in TARGET_CLASSES)
+        ]
+        if not target_ids:
+            raise RuntimeError(
+                f"This model has no class matching {TARGET_CLASSES}. Its classes are: "
+                f"{list(model.names.values())}. Use pothole-trained weights, or set "
+                "TARGET_CLASSES to the class name your model uses for potholes."
+            )
     model.predict(np.zeros((IMG_SIZE, IMG_SIZE, 3), np.uint8), verbose=False)  # warm-up
     yield
 
@@ -85,7 +98,9 @@ def decode_frame(data_url: str):
 
 
 def detect(frame) -> list[dict]:
-    result = model.predict(frame, imgsz=IMG_SIZE, conf=CONF_THRESHOLD, verbose=False)[0]
+    result = model.predict(
+        frame, imgsz=IMG_SIZE, conf=CONF_THRESHOLD, classes=target_ids, verbose=False
+    )[0]
     out = []
     for box in result.boxes:
         x1, y1, x2, y2 = (round(v, 1) for v in box.xyxy[0].tolist())
@@ -151,7 +166,7 @@ def save_detection(frame, dets, lat, lon, accuracy, speed) -> dict:
 
 # ----------------------------------------------------------------- routes ---
 @app.get("/")
-def index():
+def landing_page():
     return FileResponse(BASE_DIR / "static" / "index.html")
 
 
@@ -227,5 +242,4 @@ async def ws_detect(ws: WebSocket):
 
 if __name__ == "__main__":
     import uvicorn
-
     uvicorn.run("main:app", host="0.0.0.0", port=8000)
